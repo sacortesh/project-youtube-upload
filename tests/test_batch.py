@@ -1,9 +1,11 @@
-"""Tests for yt_upload.batch — directory scanner."""
+"""Tests for yt_upload.batch — directory scanner and rate limiter."""
 
 import logging
+import time
 from pathlib import Path
+from unittest.mock import patch
 
-from yt_upload.batch import scan_directory
+from yt_upload.batch import RateLimiter, scan_directory
 
 
 def _touch(dir_path: Path, name: str) -> Path:
@@ -72,3 +74,41 @@ class TestScanDirectory:
     def test_empty_directory(self, tmp_path):
         pairs = scan_directory(tmp_path)
         assert pairs == []
+
+
+class TestRateLimiter:
+    def test_first_call_does_not_sleep(self):
+        rl = RateLimiter(interval=60.0)
+        with patch("yt_upload.batch.time.sleep") as mock_sleep:
+            rl.wait()
+        mock_sleep.assert_not_called()
+
+    def test_immediate_second_call_sleeps_full_interval(self):
+        rl = RateLimiter(interval=10.0)
+        # Simulate: first call at t=100, second call at t=100 (no time elapsed)
+        times = [100.0, 100.0, 100.0, 100.0]
+        with patch("yt_upload.batch.time.monotonic", side_effect=times):
+            with patch("yt_upload.batch.time.sleep") as mock_sleep:
+                rl.wait()  # first call — sets _last_time=100
+                rl.wait()  # second call — elapsed=0, sleeps 10
+        mock_sleep.assert_called_once_with(10.0)
+
+    def test_partial_elapsed_sleeps_remainder(self):
+        rl = RateLimiter(interval=60.0)
+        # wait1: now=0, _last_time=0; wait2: now=45, elapsed=45, sleep(15)
+        times = [0.0, 0.0, 45.0, 60.0]
+        with patch("yt_upload.batch.time.monotonic", side_effect=times):
+            with patch("yt_upload.batch.time.sleep") as mock_sleep:
+                rl.wait()
+                rl.wait()
+        mock_sleep.assert_called_once_with(15.0)
+
+    def test_no_sleep_when_interval_elapsed(self):
+        rl = RateLimiter(interval=60.0)
+        # wait1: now=0, _last_time=0; wait2: now=61, elapsed=61, no sleep
+        times = [0.0, 0.0, 61.0, 61.0]
+        with patch("yt_upload.batch.time.monotonic", side_effect=times):
+            with patch("yt_upload.batch.time.sleep") as mock_sleep:
+                rl.wait()
+                rl.wait()
+        mock_sleep.assert_not_called()

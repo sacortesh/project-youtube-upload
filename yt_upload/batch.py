@@ -1,9 +1,29 @@
 """Batch upload: directory scanner, rate limiter, and orchestrator."""
 
 import logging
+import time
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+
+class RateLimiter:
+    """Enforce a minimum interval between consecutive calls."""
+
+    def __init__(self, interval: float = 60.0) -> None:
+        self._interval = interval
+        self._last_time: float | None = None
+
+    def wait(self) -> None:
+        """Sleep if needed so that consecutive calls are spaced by *interval*."""
+        now = time.monotonic()
+        if self._last_time is not None:
+            elapsed = now - self._last_time
+            remaining = self._interval - elapsed
+            if remaining > 0:
+                logger.info("Rate limit: waiting %.1f seconds", remaining)
+                time.sleep(remaining)
+        self._last_time = time.monotonic()
 
 
 def scan_directory(dir_path: str | Path) -> list[tuple[Path, Path]]:
