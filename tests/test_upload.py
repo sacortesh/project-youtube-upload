@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+from googleapiclient.errors import HttpError
 
 from yt_upload.metadata import VideoMetadata
 from yt_upload.upload import _format_bytes, _print_progress, upload_video
@@ -192,3 +193,128 @@ def test_upload_prints_progress_to_stderr(tmp_path, capsys):
     assert "50%" in captured.err
     assert "100%" in captured.err
     assert "\r" in captured.err
+
+
+# --- Retry tests ---
+
+
+def _make_http_error(status_code):
+    """Create an HttpError with the given status code."""
+    resp = MagicMock()
+    resp.status = status_code
+    return HttpError(resp, b"error")
+
+
+def test_retry_on_5xx_then_succeed(tmp_path):
+    """Retries on 503 and succeeds on next attempt."""
+    client = MagicMock()
+    request = MagicMock()
+    request.next_chunk.side_effect = [
+        _make_http_error(503),
+        (None, {"id": "retry_ok"}),
+    ]
+    client.videos.return_value.insert.return_value = request
+
+    video_file = tmp_path / "video.mp4"
+    video_file.write_bytes(b"\x00" * 100)
+
+    meta = VideoMetadata(title="Retry Test")
+
+    with patch("yt_upload.upload.MediaFileUpload", return_value=_mock_media()):
+        with patch("yt_upload.upload.time.sleep") as mock_sleep:
+            video_id = upload_video(client, video_file, meta)
+
+    assert video_id == "retry_ok"
+    mock_sleep.assert_called_once_with(1)  # 2^0 = 1s
+
+
+def test_retry_on_403_then_succeed(tmp_path):
+    """Retries on 403 rate limit and succeeds."""
+    client = MagicMock()
+    request = MagicMock()
+    request.next_chunk.side_effect = [
+        _make_http_error(403),
+        (None, {"id": "rate_ok"}),
+    ]
+    client.videos.return_value.insert.return_value = request
+
+    video_file = tmp_path / "video.mp4"
+    video_file.write_bytes(b"\x00" * 100)
+
+    meta = VideoMetadata(title="Rate Limit Test")
+
+    with patch("yt_upload.upload.MediaFileUpload", return_value=_mock_media()):
+        with patch("yt_upload.upload.time.sleep"):
+            video_id = upload_video(client, video_file, meta)
+
+    assert video_id == "rate_ok"
+
+
+def test_fail_immediately_on_400(tmp_path):
+    """Permanent 400 error raises immediately without retry."""
+    client = MagicMock()
+    request = MagicMock()
+    request.next_chunk.side_effect = _make_http_error(400)
+    client.videos.return_value.insert.return_value = request
+
+    video_file = tmp_path / "video.mp4"
+    video_file.write_bytes(b"\x00" * 100)
+
+    meta = VideoMetadata(title="Perm Error Test")
+
+    with patch("yt_upload.upload.MediaFileUpload", return_value=_mock_media()):
+        with patch("yt_upload.upload.time.sleep") as mock_sleep:
+            with pytest.raises(HttpError):
+                upload_video(client, video_file, meta)
+
+    mock_sleep.assert_not_called()
+    assert request.next_chunk.call_count == 1
+
+
+def test_fail_after_max_retries(tmp_path):
+    """Gives up after MAX_RETRIES attempts on retryable errors."""
+    client = MagicMock()
+    request = MagicMock()
+    # 6 errors: 5 retries + 1 final failure
+    request.next_chunk.side_effect = [_make_http_error(503)] * 6
+    client.videos.return_value.insert.return_value = request
+
+    video_file = tmp_path / "video.mp4"
+    video_file.write_bytes(b"\x00" * 100)
+
+    meta = VideoMetadata(title="Max Retry Test")
+
+    with patch("yt_upload.upload.MediaFileUpload", return_value=_mock_media()):
+        with patch("yt_upload.upload.time.sleep"):
+            with pytest.raises(HttpError):
+                upload_video(client, video_file, meta)
+
+    assert request.next_chunk.call_count == 6  # 1 initial + 5 retries
+
+
+def test_exponential_backoff_timing(tmp_path):
+    """Backoff waits increase exponentially: 1, 2, 4s."""
+    client = MagicMock()
+    request = MagicMock()
+    request.next_chunk.side_effect = [
+        _make_http_error(500),
+        _make_http_error(500),
+        _make_http_error(500),
+        (None, {"id": "backoff_ok"}),
+    ]
+    client.videos.return_value.insert.return_value = request
+
+    video_file = tmp_path / "video.mp4"
+    video_file.write_bytes(b"\x00" * 100)
+
+    meta = VideoMetadata(title="Backoff Test")
+
+    with patch("yt_upload.upload.MediaFileUpload", return_value=_mock_media()):
+        with patch("yt_upload.upload.time.sleep") as mock_sleep:
+            upload_video(client, video_file, meta)
+
+    assert mock_sleep.call_args_list == [
+        ((1,),),
+        ((2,),),
+        ((4,),),
+    ]

@@ -2,13 +2,18 @@
 
 import logging
 import sys
+import time
 from pathlib import Path
 
+from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
 
 from yt_upload.metadata import VideoMetadata
 
 logger = logging.getLogger(__name__)
+
+MAX_RETRIES = 5
+RETRYABLE_STATUS_CODES = {403, 500, 502, 503}
 
 
 def _format_bytes(n: int) -> str:
@@ -63,9 +68,26 @@ def upload_video(youtube_client, video_path: str | Path, metadata: VideoMetadata
     )
 
     response = None
+    retry = 0
     while response is None:
-        status, response = request.next_chunk()
-        _print_progress(status)
+        try:
+            status, response = request.next_chunk()
+            _print_progress(status)
+            retry = 0  # reset on success
+        except HttpError as e:
+            if e.resp.status in RETRYABLE_STATUS_CODES and retry < MAX_RETRIES:
+                retry += 1
+                wait = 2 ** (retry - 1)  # 1, 2, 4, 8, 16
+                logger.warning(
+                    "Upload chunk failed (HTTP %s), retry %d/%d in %ds",
+                    e.resp.status,
+                    retry,
+                    MAX_RETRIES,
+                    wait,
+                )
+                time.sleep(wait)
+            else:
+                raise
 
     # Final 100% line
     sys.stderr.write(
