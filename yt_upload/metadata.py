@@ -15,6 +15,40 @@ class VideoMetadata:
     privacy_status: str = "private"
 
 
+ALLOWED_PRIVACY = {"public", "private", "unlisted"}
+
+
+def validate_metadata(meta: VideoMetadata) -> list[str]:
+    """Validate VideoMetadata against YouTube API constraints.
+
+    Returns a list of error strings (empty means valid).
+    """
+    errors: list[str] = []
+
+    if not meta.title:
+        errors.append("title is required")
+    elif len(meta.title) > 100:
+        errors.append(f"title must be ≤ 100 characters (got {len(meta.title)})")
+
+    if len(meta.description) > 5000:
+        errors.append(f"description must be ≤ 5,000 characters (got {len(meta.description)})")
+
+    for i, tag in enumerate(meta.tags):
+        if len(tag) > 30:
+            errors.append(f"tag {i + 1} ({tag!r}) exceeds 30 characters")
+
+    total_tags_len = sum(len(t) for t in meta.tags)
+    if total_tags_len > 500:
+        errors.append(f"total tags length must be ≤ 500 characters (got {total_tags_len})")
+
+    if meta.privacy_status not in ALLOWED_PRIVACY:
+        errors.append(
+            f"privacy must be one of {sorted(ALLOWED_PRIVACY)}, got {meta.privacy_status!r}"
+        )
+
+    return errors
+
+
 def parse_metadata(md_path: str | Path, config: Config) -> VideoMetadata:
     """Parse YAML front-matter from a markdown file into VideoMetadata."""
     md_path = Path(md_path)

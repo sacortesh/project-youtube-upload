@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from yt_upload.config import Config
-from yt_upload.metadata import parse_metadata, VideoMetadata
+from yt_upload.metadata import parse_metadata, validate_metadata, VideoMetadata
 
 
 @pytest.fixture
@@ -75,3 +75,53 @@ def test_description_with_multiline(tmp_path, config):
     result = parse_metadata(md, config)
     assert result.title == "Multi"
     assert "Line1" in result.description
+
+
+# --- validate_metadata tests ---
+
+
+def test_validate_valid_metadata():
+    meta = VideoMetadata(title="Good Title", tags=["a", "b"], privacy_status="public")
+    assert validate_metadata(meta) == []
+
+
+def test_validate_empty_title():
+    meta = VideoMetadata(title="")
+    errors = validate_metadata(meta)
+    assert any("title" in e for e in errors)
+
+
+def test_validate_title_too_long():
+    meta = VideoMetadata(title="x" * 101)
+    errors = validate_metadata(meta)
+    assert any("title" in e and "100" in e for e in errors)
+
+
+def test_validate_description_too_long():
+    meta = VideoMetadata(title="OK", description="x" * 5001)
+    errors = validate_metadata(meta)
+    assert any("description" in e for e in errors)
+
+
+def test_validate_tag_too_long():
+    meta = VideoMetadata(title="OK", tags=["short", "x" * 31])
+    errors = validate_metadata(meta)
+    assert any("tag" in e and "30" in e for e in errors)
+
+
+def test_validate_total_tags_too_long():
+    meta = VideoMetadata(title="OK", tags=["a" * 26] * 20)  # 520 chars
+    errors = validate_metadata(meta)
+    assert any("tags" in e and "500" in e for e in errors)
+
+
+def test_validate_invalid_privacy():
+    meta = VideoMetadata(title="OK", privacy_status="bogus")
+    errors = validate_metadata(meta)
+    assert any("privacy" in e for e in errors)
+
+
+def test_validate_multiple_errors():
+    meta = VideoMetadata(title="", description="x" * 5001, privacy_status="nope")
+    errors = validate_metadata(meta)
+    assert len(errors) >= 3
