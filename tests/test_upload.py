@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from yt_upload.metadata import VideoMetadata
-from yt_upload.upload import upload_video
+from yt_upload.upload import _format_bytes, _print_progress, upload_video
 
 
 @pytest.fixture
@@ -30,11 +30,18 @@ def mock_youtube():
     return client
 
 
+def _mock_media(size=100):
+    """Create a mock MediaFileUpload with a working size() method."""
+    m = MagicMock()
+    m.size.return_value = size
+    return m
+
+
 def test_upload_returns_video_id(mock_youtube, metadata, tmp_path):
     video_file = tmp_path / "video.mp4"
     video_file.write_bytes(b"\x00" * 100)
 
-    with patch("yt_upload.upload.MediaFileUpload"):
+    with patch("yt_upload.upload.MediaFileUpload", return_value=_mock_media()):
         video_id = upload_video(mock_youtube, video_file, metadata)
 
     assert video_id == "abc123"
@@ -44,7 +51,7 @@ def test_upload_sends_correct_snippet(mock_youtube, metadata, tmp_path):
     video_file = tmp_path / "video.mp4"
     video_file.write_bytes(b"\x00" * 100)
 
-    with patch("yt_upload.upload.MediaFileUpload"):
+    with patch("yt_upload.upload.MediaFileUpload", return_value=_mock_media()):
         upload_video(mock_youtube, video_file, metadata)
 
     call_kwargs = mock_youtube.videos().insert.call_args
@@ -59,7 +66,7 @@ def test_upload_sends_correct_status(mock_youtube, metadata, tmp_path):
     video_file = tmp_path / "video.mp4"
     video_file.write_bytes(b"\x00" * 100)
 
-    with patch("yt_upload.upload.MediaFileUpload"):
+    with patch("yt_upload.upload.MediaFileUpload", return_value=_mock_media()):
         upload_video(mock_youtube, video_file, metadata)
 
     call_kwargs = mock_youtube.videos().insert.call_args
@@ -71,7 +78,7 @@ def test_upload_sends_part_snippet_and_status(mock_youtube, metadata, tmp_path):
     video_file = tmp_path / "video.mp4"
     video_file.write_bytes(b"\x00" * 100)
 
-    with patch("yt_upload.upload.MediaFileUpload"):
+    with patch("yt_upload.upload.MediaFileUpload", return_value=_mock_media()):
         upload_video(mock_youtube, video_file, metadata)
 
     call_kwargs = mock_youtube.videos().insert.call_args
@@ -85,9 +92,19 @@ def test_upload_handles_multi_chunk(tmp_path):
     client = MagicMock()
     request = MagicMock()
     # Two progress chunks, then final response
+    status1 = MagicMock()
+    status1.progress.return_value = 0.5
+    status1.resumable_progress = 5_000_000
+    status1.total_size = 10_000_000
+
+    status2 = MagicMock()
+    status2.progress.return_value = 0.9
+    status2.resumable_progress = 9_000_000
+    status2.total_size = 10_000_000
+
     request.next_chunk.side_effect = [
-        (MagicMock(progress=lambda: 0.5), None),
-        (MagicMock(progress=lambda: 0.9), None),
+        (status1, None),
+        (status2, None),
         (None, {"id": "xyz789"}),
     ]
     client.videos.return_value.insert.return_value = request
@@ -97,8 +114,81 @@ def test_upload_handles_multi_chunk(tmp_path):
 
     meta = VideoMetadata(title="Multi Chunk")
 
-    with patch("yt_upload.upload.MediaFileUpload"):
+    with patch("yt_upload.upload.MediaFileUpload", return_value=_mock_media(10_000_000)):
         video_id = upload_video(client, video_file, meta)
 
     assert video_id == "xyz789"
     assert request.next_chunk.call_count == 3
+
+
+# --- Progress callback tests ---
+
+
+def test_format_bytes_mb():
+    assert _format_bytes(12_300_000) == "11.7 MB"
+
+
+def test_format_bytes_kb():
+    assert _format_bytes(2048) == "2.0 KB"
+
+
+def test_format_bytes_small():
+    assert _format_bytes(500) == "500 B"
+
+
+def test_format_bytes_gb():
+    assert _format_bytes(2 * 1024 * 1024 * 1024) == "2.0 GB"
+
+
+def test_print_progress_writes_to_stderr(capsys):
+    status = MagicMock()
+    status.progress.return_value = 0.45
+    status.resumable_progress = 12_300_000
+    status.total_size = 27_400_000
+
+    _print_progress(status)
+
+    captured = capsys.readouterr()
+    assert "45%" in captured.err
+    assert "11.7 MB" in captured.err
+    assert "26.1 MB" in captured.err
+
+
+def test_print_progress_none_does_nothing(capsys):
+    _print_progress(None)
+    captured = capsys.readouterr()
+    assert captured.err == ""
+
+
+def test_upload_prints_progress_to_stderr(tmp_path, capsys):
+    """Multi-chunk upload prints progress lines with carriage returns."""
+    client = MagicMock()
+    request = MagicMock()
+
+    status1 = MagicMock()
+    status1.progress.return_value = 0.5
+    status1.resumable_progress = 5_000_000
+    status1.total_size = 10_000_000
+
+    request.next_chunk.side_effect = [
+        (status1, None),
+        (None, {"id": "prog123"}),
+    ]
+    client.videos.return_value.insert.return_value = request
+
+    video_file = tmp_path / "video.mp4"
+    video_file.write_bytes(b"\x00" * 100)
+
+    mock_media = MagicMock()
+    mock_media.size.return_value = 10_000_000
+
+    meta = VideoMetadata(title="Progress Test")
+
+    with patch("yt_upload.upload.MediaFileUpload", return_value=mock_media):
+        video_id = upload_video(client, video_file, meta)
+
+    assert video_id == "prog123"
+    captured = capsys.readouterr()
+    assert "50%" in captured.err
+    assert "100%" in captured.err
+    assert "\r" in captured.err
