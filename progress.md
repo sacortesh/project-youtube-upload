@@ -15,9 +15,10 @@
 - [x] **4.2 Add upload progress callback** — `_print_progress()` and `_format_bytes()` in `yt_upload/upload.py`. Prints live progress to stderr with `\r` for in-place updates (e.g. `Uploading: 45% (11.7 MB / 26.1 MB)`). 7 new unit tests.
 - [x] **4.3 Handle upload errors with retry** — Retry logic in `upload_video()`: up to 5 retries with exponential backoff (1s–16s) on 403/5xx `HttpError`. Permanent 4xx errors fail immediately. 5 new unit tests.
 - [x] **5.1 Implement directory scanner for file pairs** — `scan_directory()` in `yt_upload/batch.py`. Finds `.mp4` files, matches to `.md` by same stem or `_youtube` suffix. Returns sorted pairs, warns on orphans. 7 unit tests.
+- [x] **5.2 Implement rate limiter** — `RateLimiter` class in `yt_upload/batch.py`. Enforces configurable minimum interval between calls using `time.monotonic()` and `time.sleep()`. 4 unit tests.
 
 ## Test Counts
 | Type | Count |
 |------|-------|
-| Unit |  57   |
+| Unit |  61   |
 | BDD  |   0   |
