@@ -11,9 +11,10 @@
 - [x] **3.1 Define and document metadata schema** — Added "Metadata File Format" section to SETUP.md with required/optional fields, defaults, and a complete example.
 - [x] **3.2 Implement metadata parser** — `VideoMetadata` dataclass + `parse_metadata()` in `yt_upload/metadata.py`. Uses `python-frontmatter` to extract YAML front-matter, applies config defaults for missing optional fields. 8 unit tests.
 - [x] **3.3 Add metadata validation** — `validate_metadata()` in `yt_upload/metadata.py`. Checks title required/≤100 chars, description ≤5000, tags ≤30 each/≤500 total, privacy in allowed set. Returns list of error strings. 8 unit tests.
+- [x] **4.1 Implement resumable video upload** — `upload_video()` in `yt_upload/upload.py`. Uses `MediaFileUpload(resumable=True)` with `next_chunk()` loop. Sends snippet + status parts, returns video ID. 5 unit tests.
 
 ## Test Counts
 | Type | Count |
 |------|-------|
-| Unit |  33   |
+| Unit |  38   |
 | BDD  |   0   |
