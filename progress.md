@@ -7,9 +7,10 @@
 - [x] **2.1 Implement OAuth 2.0 consent flow** — `authenticate()` in `yt_upload/auth.py` runs `InstalledAppFlow`, saves token to disk, returns credentials. 4 unit tests.
 - [x] **2.2 Implement token load and auto-refresh** — `get_credentials()` in `yt_upload/auth.py` loads token from disk, refreshes if expired, falls back to full OAuth flow. 4 unit tests.
 - [x] **2.3 Build authenticated YouTube API client** — `build_youtube_client()` in `yt_upload/auth.py` calls `get_credentials()` and returns a `googleapiclient` Resource for YouTube v3. 2 unit tests.
+- [x] **2.4 Add `--check` credential health-check command** — `yt-upload --check` builds YouTube client, fetches channel name via `channels.list()`, prints "Channel — Credentials OK" or exits with error. 3 unit tests.
 
 ## Test Counts
 | Type | Count |
 |------|-------|
-| Unit |  14   |
+| Unit |  17   |
 | BDD  |   0   |
