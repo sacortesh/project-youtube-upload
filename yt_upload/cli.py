@@ -1,5 +1,7 @@
 import click
 
+from yt_upload.config import load_config
+
 
 @click.command()
 @click.argument("video", required=False, type=click.Path(exists=False))
@@ -12,4 +14,29 @@ import click
 @click.option("--verbose", is_flag=True, help="Enable debug logging.")
 def main(video, metadata, directory, check, privacy, config_path, dry_run, verbose):
     """Upload videos to YouTube from the command line."""
+    if check:
+        _check_credentials(config_path)
+        return
+
     click.echo("yt-upload: not yet implemented")
+
+
+def _check_credentials(config_path):
+    """Verify credentials by fetching the authenticated channel name."""
+    from yt_upload.auth import build_youtube_client
+
+    config = load_config(config_path)
+    try:
+        youtube = build_youtube_client(config)
+        response = youtube.channels().list(part="snippet", mine=True).execute()
+        items = response.get("items", [])
+        if not items:
+            click.echo("Error: No channel found for the authenticated account.", err=True)
+            raise SystemExit(1)
+        channel_name = items[0]["snippet"]["title"]
+        click.echo(f"{channel_name} — Credentials OK")
+    except SystemExit:
+        raise
+    except Exception as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1)
