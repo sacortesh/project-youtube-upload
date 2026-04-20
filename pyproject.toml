@@ -1,0 +1,25 @@
+[project]
+name = "yt-upload"
+version = "0.1.0"
+description = "CLI tool to upload videos to YouTube via the Data API v3"
+requires-python = ">=3.11"
+dependencies = [
+    "google-api-python-client",
+    "google-auth-oauthlib",
+    "click",
+    "python-frontmatter",
+    "PyYAML",
+]
+
+[project.scripts]
+yt-upload = "yt_upload.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-bdd",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
