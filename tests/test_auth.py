@@ -1,9 +1,9 @@
-"""Tests for yt_upload.auth — OAuth consent flow."""
+"""Tests for yt_upload.auth — OAuth consent flow and token management."""
 
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from yt_upload.auth import SCOPES, authenticate
+from yt_upload.auth import SCOPES, authenticate, get_credentials
 from yt_upload.config import Config
 
 
@@ -71,3 +71,87 @@ def test_authenticate_requests_upload_scope(mock_from_file, tmp_path):
 
     _, kwargs = mock_from_file.call_args
     assert "https://www.googleapis.com/auth/youtube.upload" in kwargs["scopes"]
+
+
+# --- get_credentials tests ---
+
+
+@patch("yt_upload.auth.Credentials.from_authorized_user_file")
+def test_get_credentials_loads_valid_token(mock_from_file, tmp_path):
+    token_path = tmp_path / "token.json"
+    token_path.write_text('{"token": "ok"}')
+    config = Config(token_path=str(token_path))
+
+    mock_creds = MagicMock()
+    mock_creds.valid = True
+    mock_from_file.return_value = mock_creds
+
+    result = get_credentials(config)
+
+    assert result is mock_creds
+    mock_from_file.assert_called_once_with(str(token_path), scopes=SCOPES)
+
+
+@patch("yt_upload.auth.authenticate")
+@patch("yt_upload.auth.Request")
+@patch("yt_upload.auth.Credentials.from_authorized_user_file")
+def test_get_credentials_refreshes_expired_token(
+    mock_from_file, mock_request, mock_authenticate, tmp_path
+):
+    token_path = tmp_path / "token.json"
+    token_path.write_text('{"token": "old"}')
+    config = Config(token_path=str(token_path))
+
+    mock_creds = MagicMock()
+    mock_creds.valid = False
+    mock_creds.expired = True
+    mock_creds.refresh_token = "refresh_tok"
+    mock_creds.to_json.return_value = '{"token": "refreshed"}'
+    mock_from_file.return_value = mock_creds
+
+    result = get_credentials(config)
+
+    assert result is mock_creds
+    mock_creds.refresh.assert_called_once_with(mock_request.return_value)
+    assert token_path.read_text() == '{"token": "refreshed"}'
+    mock_authenticate.assert_not_called()
+
+
+@patch("yt_upload.auth.authenticate")
+def test_get_credentials_falls_back_to_oauth_when_no_token(mock_authenticate, tmp_path):
+    token_path = tmp_path / "token.json"  # does not exist
+    config = Config(token_path=str(token_path))
+
+    mock_new_creds = MagicMock()
+    mock_authenticate.return_value = mock_new_creds
+
+    result = get_credentials(config)
+
+    assert result is mock_new_creds
+    mock_authenticate.assert_called_once_with(config)
+
+
+@patch("yt_upload.auth.authenticate")
+@patch("yt_upload.auth.Request")
+@patch("yt_upload.auth.Credentials.from_authorized_user_file")
+def test_get_credentials_falls_back_to_oauth_when_refresh_fails(
+    mock_from_file, mock_request, mock_authenticate, tmp_path
+):
+    token_path = tmp_path / "token.json"
+    token_path.write_text('{"token": "old"}')
+    config = Config(token_path=str(token_path))
+
+    mock_creds = MagicMock()
+    mock_creds.valid = False
+    mock_creds.expired = True
+    mock_creds.refresh_token = "refresh_tok"
+    mock_creds.refresh.side_effect = Exception("refresh failed")
+    mock_from_file.return_value = mock_creds
+
+    mock_new_creds = MagicMock()
+    mock_authenticate.return_value = mock_new_creds
+
+    result = get_credentials(config)
+
+    assert result is mock_new_creds
+    mock_authenticate.assert_called_once_with(config)
