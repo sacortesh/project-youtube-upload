@@ -3,7 +3,7 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from yt_upload.auth import SCOPES, authenticate, get_credentials
+from yt_upload.auth import SCOPES, authenticate, build_youtube_client, get_credentials
 from yt_upload.config import Config
 
 
@@ -155,3 +155,34 @@ def test_get_credentials_falls_back_to_oauth_when_refresh_fails(
 
     assert result is mock_new_creds
     mock_authenticate.assert_called_once_with(config)
+
+
+# --- build_youtube_client tests ---
+
+
+@patch("yt_upload.auth.build")
+@patch("yt_upload.auth.get_credentials")
+def test_build_youtube_client_returns_resource(mock_get_creds, mock_build):
+    config = Config()
+    mock_creds = MagicMock()
+    mock_get_creds.return_value = mock_creds
+    mock_resource = MagicMock()
+    mock_build.return_value = mock_resource
+
+    result = build_youtube_client(config)
+
+    assert result is mock_resource
+    mock_get_creds.assert_called_once_with(config)
+    mock_build.assert_called_once_with("youtube", "v3", credentials=mock_creds)
+
+
+@patch("yt_upload.auth.build")
+@patch("yt_upload.auth.get_credentials")
+def test_build_youtube_client_propagates_auth_error(mock_get_creds, mock_build):
+    config = Config()
+    mock_get_creds.side_effect = Exception("auth failed")
+
+    import pytest
+
+    with pytest.raises(Exception, match="auth failed"):
+        build_youtube_client(config)

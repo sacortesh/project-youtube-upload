@@ -6,6 +6,7 @@ from pathlib import Path
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
+from googleapiclient.discovery import build
 
 from yt_upload.config import Config
 
@@ -56,3 +57,9 @@ def get_credentials(config: Config) -> Credentials:
                 logger.warning("Token refresh failed, falling back to OAuth flow")
 
     return authenticate(config)
+
+
+def build_youtube_client(config: Config):
+    """Return an authenticated YouTube Data API v3 service resource."""
+    credentials = get_credentials(config)
+    return build("youtube", "v3", credentials=credentials)
