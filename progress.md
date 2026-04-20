@@ -6,9 +6,10 @@
 - [x] **1.3 Add `.gitignore` and secrets documentation** — `.gitignore` excludes secrets and artifacts. `SETUP.md` documents OAuth credential setup from Google Cloud Console.
 - [x] **2.1 Implement OAuth 2.0 consent flow** — `authenticate()` in `yt_upload/auth.py` runs `InstalledAppFlow`, saves token to disk, returns credentials. 4 unit tests.
 - [x] **2.2 Implement token load and auto-refresh** — `get_credentials()` in `yt_upload/auth.py` loads token from disk, refreshes if expired, falls back to full OAuth flow. 4 unit tests.
+- [x] **2.3 Build authenticated YouTube API client** — `build_youtube_client()` in `yt_upload/auth.py` calls `get_credentials()` and returns a `googleapiclient` Resource for YouTube v3. 2 unit tests.
 
 ## Test Counts
 | Type | Count |
 |------|-------|
-| Unit |  12   |
+| Unit |  14   |
 | BDD  |   0   |
