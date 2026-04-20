@@ -8,6 +8,7 @@
 - [x] **2.2 Implement token load and auto-refresh** — `get_credentials()` in `yt_upload/auth.py` loads token from disk, refreshes if expired, falls back to full OAuth flow. 4 unit tests.
 - [x] **2.3 Build authenticated YouTube API client** — `build_youtube_client()` in `yt_upload/auth.py` calls `get_credentials()` and returns a `googleapiclient` Resource for YouTube v3. 2 unit tests.
 - [x] **2.4 Add `--check` credential health-check command** — `yt-upload --check` builds YouTube client, fetches channel name via `channels.list()`, prints "Channel — Credentials OK" or exits with error. 3 unit tests.
+- [x] **3.1 Define and document metadata schema** — Added "Metadata File Format" section to SETUP.md with required/optional fields, defaults, and a complete example.
 
 ## Test Counts
 | Type | Count |
