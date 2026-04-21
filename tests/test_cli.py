@@ -123,6 +123,13 @@ def test_single_upload_dry_run(mock_load_config, tmp_path):
     assert result.exit_code == 0
     assert "Dry run" in result.output
     assert "Dry Run Video" in result.output
+    # Table headers
+    assert "File" in result.output
+    assert "Title" in result.output
+    assert "Privacy" in result.output
+    assert "Category" in result.output
+    assert "Tags" in result.output
+    assert "a, b" in result.output
 
 
 @patch("yt_upload.cli.load_config")
@@ -185,6 +192,61 @@ def test_batch_dry_run(mock_load_config, tmp_path):
     assert result.exit_code == 0
     assert "Dry run" in result.output
     assert "Batch Dry" in result.output
+    # Table headers present
+    assert "File" in result.output
+    assert "Title" in result.output
+
+
+@patch("yt_upload.cli.load_config")
+def test_batch_dry_run_multiple_videos(mock_load_config, tmp_path):
+    from yt_upload.config import Config
+
+    mock_load_config.return_value = Config()
+
+    for name in ["alpha", "beta"]:
+        (tmp_path / f"{name}.mp4").write_bytes(b"\x00" * 50)
+        (tmp_path / f"{name}.md").write_text(f"---\ntitle: Video {name}\ntags: [t1]\n---\n")
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["--dry-run", "--dir", str(tmp_path)])
+
+    assert result.exit_code == 0
+    assert "2 video(s)" in result.output
+    assert "Video alpha" in result.output
+    assert "Video beta" in result.output
+    assert "t1" in result.output
+
+
+def test_format_dry_run_table():
+    from yt_upload.cli import _format_dry_run_table
+
+    rows = [
+        {"File": "a.mp4", "Title": "Hello", "Privacy": "public", "Category": "22", "Tags": "x, y"},
+    ]
+    table = _format_dry_run_table(rows)
+    lines = table.split("\n")
+    assert len(lines) == 3  # header, separator, 1 row
+    assert "File" in lines[0]
+    assert "---" in lines[1]
+    assert "a.mp4" in lines[2]
+    assert "Hello" in lines[2]
+
+
+def test_meta_to_row_truncates_long_values():
+    from yt_upload.cli import _meta_to_row
+    from yt_upload.metadata import VideoMetadata
+
+    meta = VideoMetadata(
+        title="A" * 60,
+        tags=["tag"] * 20,
+        privacy_status="private",
+        category_id="22",
+    )
+    row = _meta_to_row("v.mp4", meta)
+    assert len(row["Title"]) == 50
+    assert row["Title"].endswith("...")
+    assert len(row["Tags"]) == 40
+    assert row["Tags"].endswith("...")
 
 
 @patch("yt_upload.cli.load_config")

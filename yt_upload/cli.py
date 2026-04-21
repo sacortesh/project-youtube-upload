@@ -135,32 +135,70 @@ def _batch_mode(config, directory: str, privacy_override: str | None, dry_run: b
         raise SystemExit(1)
 
 
+def _format_dry_run_table(rows: list[dict]) -> str:
+    """Format dry-run rows as an aligned table.
+
+    Each row is a dict with keys: File, Title, Privacy, Category, Tags.
+    """
+    columns = ["File", "Title", "Privacy", "Category", "Tags"]
+    # Compute column widths
+    widths = {col: len(col) for col in columns}
+    for row in rows:
+        for col in columns:
+            widths[col] = max(widths[col], len(str(row.get(col, ""))))
+
+    # Build header
+    header = "  ".join(col.ljust(widths[col]) for col in columns)
+    separator = "  ".join("-" * widths[col] for col in columns)
+    lines = [header, separator]
+
+    for row in rows:
+        line = "  ".join(str(row.get(col, "")).ljust(widths[col]) for col in columns)
+        lines.append(line)
+
+    return "\n".join(lines)
+
+
+def _meta_to_row(filename: str, meta) -> dict:
+    """Convert a VideoMetadata to a table row dict."""
+    title = meta.title
+    if len(title) > 50:
+        title = title[:47] + "..."
+    tags = ", ".join(meta.tags)
+    if len(tags) > 40:
+        tags = tags[:37] + "..."
+    return {
+        "File": filename,
+        "Title": title,
+        "Privacy": meta.privacy_status,
+        "Category": meta.category_id,
+        "Tags": tags,
+    }
+
+
 def _print_dry_run_single(video_path, meta) -> None:
-    """Print dry-run info for a single upload."""
+    """Print dry-run info for a single upload as a formatted table."""
     click.echo("Dry run — would upload:", err=True)
-    click.echo(f"  File:    {video_path}", err=True)
-    click.echo(f"  Title:   {meta.title}", err=True)
-    click.echo(f"  Privacy: {meta.privacy_status}", err=True)
-    if meta.tags:
-        click.echo(f"  Tags:    {', '.join(meta.tags)}", err=True)
+    click.echo("", err=True)
+    row = _meta_to_row(str(video_path.name), meta)
+    click.echo(_format_dry_run_table([row]), err=True)
 
 
 def _print_dry_run_batch(pairs, config, privacy_override) -> None:
-    """Print dry-run info for a batch upload."""
+    """Print dry-run info for a batch upload as a formatted table."""
     from yt_upload.metadata import parse_metadata
 
     click.echo(f"Dry run — would upload {len(pairs)} video(s):", err=True)
     click.echo("", err=True)
+
+    rows = []
     for video_path, md_path in pairs:
         try:
             meta = parse_metadata(md_path, config)
             if privacy_override:
                 meta.privacy_status = privacy_override
-            click.echo(f"  {video_path.name}", err=True)
-            click.echo(f"    Title:   {meta.title}", err=True)
-            click.echo(f"    Privacy: {meta.privacy_status}", err=True)
-            if meta.tags:
-                click.echo(f"    Tags:    {', '.join(meta.tags)}", err=True)
+            rows.append(_meta_to_row(video_path.name, meta))
         except Exception as exc:
-            click.echo(f"  {video_path.name} — ERROR: {exc}", err=True)
-        click.echo("", err=True)
+            rows.append({"File": video_path.name, "Title": f"ERROR: {exc}", "Privacy": "", "Category": "", "Tags": ""})
+
+    click.echo(_format_dry_run_table(rows), err=True)
