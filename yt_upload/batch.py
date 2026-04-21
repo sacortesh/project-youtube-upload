@@ -1,10 +1,92 @@
 """Batch upload: directory scanner, rate limiter, and orchestrator."""
 
 import logging
+import sys
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
+from yt_upload.config import Config
+from yt_upload.metadata import parse_metadata, validate_metadata
+from yt_upload.upload import upload_video
+
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class UploadSuccess:
+    filename: str
+    video_id: str
+    url: str
+
+
+@dataclass
+class UploadFailure:
+    filename: str
+    error: str
+
+
+@dataclass
+class BatchResult:
+    successes: list[UploadSuccess] = field(default_factory=list)
+    failures: list[UploadFailure] = field(default_factory=list)
+
+
+def batch_upload(
+    youtube_client,
+    pairs: list[tuple[Path, Path]],
+    config: Config,
+) -> BatchResult:
+    """Upload all file pairs with rate limiting, returning structured results."""
+    result = BatchResult()
+    rate_limiter = RateLimiter(interval=config.rate_limit_seconds)
+    total = len(pairs)
+
+    for i, (video_path, md_path) in enumerate(pairs, start=1):
+        label = f"[{i}/{total}]"
+        sys.stderr.write(f"{label} Uploading {video_path.name}... ")
+        sys.stderr.flush()
+
+        # Parse metadata
+        try:
+            metadata = parse_metadata(md_path, config)
+        except Exception as e:
+            error_msg = f"Metadata parse error: {e}"
+            sys.stderr.write(f"FAILED ({error_msg})\n")
+            result.failures.append(UploadFailure(filename=video_path.name, error=error_msg))
+            continue
+
+        # Validate metadata
+        errors = validate_metadata(metadata)
+        if errors:
+            error_msg = f"Validation failed: {'; '.join(errors)}"
+            sys.stderr.write(f"FAILED ({error_msg})\n")
+            result.failures.append(UploadFailure(filename=video_path.name, error=error_msg))
+            continue
+
+        # Rate limit (wait before upload)
+        rate_limiter.wait()
+
+        # Upload
+        try:
+            video_id = upload_video(youtube_client, video_path, metadata)
+            url = f"https://youtu.be/{video_id}"
+            sys.stderr.write(f"done ({video_id})\n")
+            result.successes.append(
+                UploadSuccess(filename=video_path.name, video_id=video_id, url=url)
+            )
+        except Exception as e:
+            error_msg = str(e)
+            sys.stderr.write(f"FAILED ({error_msg})\n")
+            result.failures.append(UploadFailure(filename=video_path.name, error=error_msg))
+
+    # Print summary
+    sys.stderr.write(
+        f"\nBatch complete: {len(result.successes)} succeeded, {len(result.failures)} failed\n"
+    )
+    sys.stderr.flush()
+
+    return result
 
 
 class RateLimiter:

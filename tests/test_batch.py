@@ -1,11 +1,12 @@
-"""Tests for yt_upload.batch — directory scanner and rate limiter."""
+"""Tests for yt_upload.batch — directory scanner, rate limiter, and orchestrator."""
 
 import logging
 import time
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from yt_upload.batch import RateLimiter, scan_directory
+from yt_upload.batch import BatchResult, RateLimiter, batch_upload, scan_directory
+from yt_upload.config import Config
 
 
 def _touch(dir_path: Path, name: str) -> Path:
@@ -112,3 +113,93 @@ class TestRateLimiter:
                 rl.wait()
                 rl.wait()
         mock_sleep.assert_not_called()
+
+
+def _make_md(dir_path: Path, name: str, title: str = "Test Title") -> Path:
+    """Create a minimal valid metadata .md file."""
+    p = dir_path / name
+    p.write_text(f"---\ntitle: \"{title}\"\n---\n")
+    return p
+
+
+def _make_mp4(dir_path: Path, name: str) -> Path:
+    p = dir_path / name
+    p.write_bytes(b"\x00" * 100)
+    return p
+
+
+class TestBatchUpload:
+    def _make_pairs(self, tmp_path, count=3):
+        pairs = []
+        for i in range(1, count + 1):
+            mp4 = _make_mp4(tmp_path, f"video{i}.mp4")
+            md = _make_md(tmp_path, f"video{i}.md", title=f"Video {i}")
+            pairs.append((mp4, md))
+        return pairs
+
+    @patch("yt_upload.batch.time.sleep")
+    @patch("yt_upload.batch.time.monotonic", side_effect=[float(i * 100) for i in range(20)])
+    def test_all_succeed(self, _mono, _sleep, tmp_path):
+        pairs = self._make_pairs(tmp_path, count=3)
+        client = MagicMock()
+        # Mock upload_video to return video IDs
+        with patch("yt_upload.batch.upload_video") as mock_upload:
+            mock_upload.side_effect = ["id1", "id2", "id3"]
+            result = batch_upload(client, pairs, Config(rate_limit_seconds=0))
+
+        assert len(result.successes) == 3
+        assert len(result.failures) == 0
+        assert result.successes[0].video_id == "id1"
+        assert result.successes[2].url == "https://youtu.be/id3"
+
+    @patch("yt_upload.batch.time.sleep")
+    @patch("yt_upload.batch.time.monotonic", side_effect=[float(i * 100) for i in range(20)])
+    def test_mixed_success_and_failure(self, _mono, _sleep, tmp_path):
+        pairs = self._make_pairs(tmp_path, count=3)
+        client = MagicMock()
+        with patch("yt_upload.batch.upload_video") as mock_upload:
+            mock_upload.side_effect = ["id1", RuntimeError("API down"), "id3"]
+            result = batch_upload(client, pairs, Config(rate_limit_seconds=0))
+
+        assert len(result.successes) == 2
+        assert len(result.failures) == 1
+        assert result.failures[0].filename == "video2.mp4"
+        assert "API down" in result.failures[0].error
+
+    @patch("yt_upload.batch.time.sleep")
+    @patch("yt_upload.batch.time.monotonic", side_effect=[float(i * 100) for i in range(20)])
+    def test_validation_failure_skips_upload(self, _mono, _sleep, tmp_path):
+        mp4 = _make_mp4(tmp_path, "bad.mp4")
+        # Title exceeds 100 chars
+        md = _make_md(tmp_path, "bad.md", title="X" * 101)
+        pairs = [(mp4, md)]
+        client = MagicMock()
+        with patch("yt_upload.batch.upload_video") as mock_upload:
+            result = batch_upload(client, pairs, Config(rate_limit_seconds=0))
+
+        mock_upload.assert_not_called()
+        assert len(result.failures) == 1
+        assert "Validation failed" in result.failures[0].error
+
+    @patch("yt_upload.batch.time.sleep")
+    @patch("yt_upload.batch.time.monotonic", side_effect=[float(i * 100) for i in range(20)])
+    def test_parse_error_skips_upload(self, _mono, _sleep, tmp_path):
+        mp4 = _make_mp4(tmp_path, "bad.mp4")
+        md = tmp_path / "bad.md"
+        md.write_text("---\n---\n")  # no title
+        pairs = [(mp4, md)]
+        client = MagicMock()
+        with patch("yt_upload.batch.upload_video") as mock_upload:
+            result = batch_upload(client, pairs, Config(rate_limit_seconds=0))
+
+        mock_upload.assert_not_called()
+        assert len(result.failures) == 1
+        assert "Metadata parse error" in result.failures[0].error
+
+    @patch("yt_upload.batch.time.sleep")
+    @patch("yt_upload.batch.time.monotonic", side_effect=[float(i * 100) for i in range(20)])
+    def test_empty_pairs(self, _mono, _sleep):
+        client = MagicMock()
+        result = batch_upload(client, [], Config(rate_limit_seconds=0))
+        assert len(result.successes) == 0
+        assert len(result.failures) == 0
