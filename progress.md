@@ -18,9 +18,10 @@
 - [x] **5.2 Implement rate limiter** — `RateLimiter` class in `yt_upload/batch.py`. Enforces configurable minimum interval between calls using `time.monotonic()` and `time.sleep()`. 4 unit tests.
 - [x] **5.3 Implement batch upload orchestrator** — `batch_upload()` in `yt_upload/batch.py`. Iterates over file pairs, parses/validates metadata, uploads with rate limiting, returns `BatchResult` with successes and failures. Prints per-video progress and summary to stderr. 5 unit tests.
 - [x] **5.4 Add batch progress and summary output** — After batch completes, prints detailed success URLs and failure error details to stderr. Outputs video URLs to stdout (one per line) for machine parsing. 3 unit tests.
+- [x] **6.1 Build CLI entry point with `click`** — Full CLI dispatch: single upload (`yt-upload VIDEO METADATA`), batch upload (`--dir`), `--check`, `--privacy` override, `--dry-run`, `--verbose` logging, `--config` path. Validates inputs and metadata before uploading. 12 unit tests (9 new).
 
 ## Test Counts
 | Type | Count |
 |------|-------|
-| Unit |  69   |
+| Unit |  78   |
 | BDD  |   0   |
