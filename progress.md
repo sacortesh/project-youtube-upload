@@ -22,6 +22,7 @@
 - [x] **6.2 Add dry-run mode** — `--dry-run` prints a formatted aligned table with columns File, Title, Privacy, Category, Tags. Long values are truncated. Works for both single and batch modes. 3 new unit tests.
 - [x] **6.3 Configure logging** — All stderr output uses Python `logging` module (`logger.error`/`logger.info`) instead of `click.echo(err=True)`. INFO by default, DEBUG with `--verbose`. Format: `[LEVEL] message`. Stdout reserved for machine-parseable output (video URLs). `force=True` in `basicConfig` for reliable reconfiguration. 5 new unit tests.
 - [x] **7.1 Unit tests — config loader** — 4 tests in `tests/test_config.py`: valid YAML, partial config with defaults, missing file, empty file. All pass. BDD feature `bdd/021_unit_tests_config_loader.feature`.
+- [x] **7.2 Unit tests — metadata parser** — 16 tests in `tests/test_metadata.py`: 8 for `parse_metadata()` (complete front-matter, title-only defaults, config privacy default, missing title, empty front-matter, category as string, YAML list tags, multiline description) + 8 for `validate_metadata()` (valid, empty title, long title, long description, long tag, total tags too long, invalid privacy, multiple errors). All pass. BDD feature `bdd/022_unit_tests_metadata_parser.feature`.
 
 ## Test Counts
 | Type | Count |
