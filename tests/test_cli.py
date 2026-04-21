@@ -1,5 +1,6 @@
-"""Tests for the --check credential health-check command."""
+"""Tests for the CLI entry point."""
 
+import os
 from unittest.mock import MagicMock, patch
 
 from click.testing import CliRunner
@@ -50,3 +51,156 @@ def test_check_fails_on_api_error(mock_load_config, mock_build):
 
     assert result.exit_code != 0
     assert "Invalid credentials" in result.output
+
+
+def test_help_shows_all_options():
+    runner = CliRunner()
+    result = runner.invoke(main, ["--help"])
+
+    assert result.exit_code == 0
+    for opt in ["--dir", "--check", "--privacy", "--config", "--dry-run", "--verbose"]:
+        assert opt in result.output
+
+
+@patch("yt_upload.cli.load_config")
+def test_no_args_shows_error(mock_load_config):
+    mock_load_config.return_value = MagicMock()
+    runner = CliRunner()
+    result = runner.invoke(main, [])
+
+    assert result.exit_code != 0
+
+
+@patch("yt_upload.cli.load_config")
+def test_single_upload_missing_video_file(mock_load_config, tmp_path):
+    mock_load_config.return_value = MagicMock()
+    md_file = tmp_path / "test.md"
+    md_file.write_text("---\ntitle: Test\n---\n")
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["nonexistent.mp4", str(md_file)])
+
+    assert result.exit_code != 0
+    assert "not found" in result.output
+
+
+@patch("yt_upload.upload.upload_video", return_value="abc123")
+@patch("yt_upload.auth.build_youtube_client")
+@patch("yt_upload.cli.load_config")
+def test_single_upload_success(mock_load_config, mock_build, mock_upload, tmp_path):
+    from yt_upload.config import Config
+
+    mock_load_config.return_value = Config()
+    mock_build.return_value = MagicMock()
+
+    video = tmp_path / "test.mp4"
+    video.write_bytes(b"\x00" * 100)
+    md = tmp_path / "test.md"
+    md.write_text("---\ntitle: My Video\n---\n")
+
+    runner = CliRunner()
+    result = runner.invoke(main, [str(video), str(md)])
+
+    assert result.exit_code == 0
+    assert "https://youtu.be/abc123" in result.output
+    mock_upload.assert_called_once()
+
+
+@patch("yt_upload.cli.load_config")
+def test_single_upload_dry_run(mock_load_config, tmp_path):
+    from yt_upload.config import Config
+
+    mock_load_config.return_value = Config()
+
+    video = tmp_path / "test.mp4"
+    video.write_bytes(b"\x00" * 100)
+    md = tmp_path / "test.md"
+    md.write_text("---\ntitle: Dry Run Video\ntags: [a, b]\n---\n")
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["--dry-run", str(video), str(md)])
+
+    assert result.exit_code == 0
+    assert "Dry run" in result.output
+    assert "Dry Run Video" in result.output
+
+
+@patch("yt_upload.cli.load_config")
+def test_single_upload_privacy_override(mock_load_config, tmp_path):
+    from yt_upload.config import Config
+
+    mock_load_config.return_value = Config()
+
+    video = tmp_path / "test.mp4"
+    video.write_bytes(b"\x00" * 100)
+    md = tmp_path / "test.md"
+    md.write_text("---\ntitle: Test\nprivacy: private\n---\n")
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["--dry-run", "--privacy", "public", str(video), str(md)])
+
+    assert result.exit_code == 0
+    assert "public" in result.output
+
+
+@patch("yt_upload.batch.batch_upload")
+@patch("yt_upload.batch.scan_directory")
+@patch("yt_upload.auth.build_youtube_client")
+@patch("yt_upload.cli.load_config")
+def test_batch_mode_dispatches(mock_load_config, mock_build, mock_scan, mock_batch, tmp_path):
+    from pathlib import Path
+
+    from yt_upload.batch import BatchResult, UploadSuccess
+    from yt_upload.config import Config
+
+    mock_load_config.return_value = Config()
+    mock_build.return_value = MagicMock()
+    mock_scan.return_value = [(Path("a.mp4"), Path("a.md"))]
+    mock_batch.return_value = BatchResult(
+        successes=[UploadSuccess(filename="a.mp4", video_id="xyz789", url="https://youtu.be/xyz789")],
+        failures=[],
+    )
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["--dir", str(tmp_path)])
+
+    assert result.exit_code == 0
+    assert "https://youtu.be/xyz789" in result.output
+
+
+@patch("yt_upload.cli.load_config")
+def test_batch_dry_run(mock_load_config, tmp_path):
+    from yt_upload.config import Config
+
+    mock_load_config.return_value = Config()
+
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"\x00" * 50)
+    md = tmp_path / "clip.md"
+    md.write_text("---\ntitle: Batch Dry\n---\n")
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["--dry-run", "--dir", str(tmp_path)])
+
+    assert result.exit_code == 0
+    assert "Dry run" in result.output
+    assert "Batch Dry" in result.output
+
+
+@patch("yt_upload.cli.load_config")
+def test_single_upload_validation_error(mock_load_config, tmp_path):
+    from yt_upload.config import Config
+
+    mock_load_config.return_value = Config()
+
+    video = tmp_path / "test.mp4"
+    video.write_bytes(b"\x00" * 100)
+    md = tmp_path / "test.md"
+    long_title = "x" * 101
+    md.write_text(f"---\ntitle: {long_title}\n---\n")
+
+    runner = CliRunner()
+    result = runner.invoke(main, [str(video), str(md)])
+
+    assert result.exit_code != 0
+    assert "validation" in result.output.lower() or "100 characters" in result.output
