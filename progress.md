@@ -23,6 +23,7 @@
 - [x] **6.3 Configure logging** — All stderr output uses Python `logging` module (`logger.error`/`logger.info`) instead of `click.echo(err=True)`. INFO by default, DEBUG with `--verbose`. Format: `[LEVEL] message`. Stdout reserved for machine-parseable output (video URLs). `force=True` in `basicConfig` for reliable reconfiguration. 5 new unit tests.
 - [x] **7.1 Unit tests — config loader** — 4 tests in `tests/test_config.py`: valid YAML, partial config with defaults, missing file, empty file. All pass. BDD feature `bdd/021_unit_tests_config_loader.feature`.
 - [x] **7.2 Unit tests — metadata parser** — 16 tests in `tests/test_metadata.py`: 8 for `parse_metadata()` (complete front-matter, title-only defaults, config privacy default, missing title, empty front-matter, category as string, YAML list tags, multiline description) + 8 for `validate_metadata()` (valid, empty title, long title, long description, long tag, total tags too long, invalid privacy, multiple errors). All pass. BDD feature `bdd/022_unit_tests_metadata_parser.feature`.
+- [x] **7.3 Unit tests — auth module** — 10 tests in `tests/test_auth.py`: 4 for `authenticate()` (returns creds, saves token, uses configured secrets path, requests upload scope) + 4 for `get_credentials()` (loads valid token, refreshes expired, falls back when no token, falls back when refresh fails) + 2 for `build_youtube_client()` (returns resource, propagates auth error). All pass. BDD feature `bdd/023_unit_tests_auth_module.feature`.
 
 ## Test Counts
 | Type | Count |
