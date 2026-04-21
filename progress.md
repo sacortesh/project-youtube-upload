@@ -17,9 +17,10 @@
 - [x] **5.1 Implement directory scanner for file pairs** — `scan_directory()` in `yt_upload/batch.py`. Finds `.mp4` files, matches to `.md` by same stem or `_youtube` suffix. Returns sorted pairs, warns on orphans. 7 unit tests.
 - [x] **5.2 Implement rate limiter** — `RateLimiter` class in `yt_upload/batch.py`. Enforces configurable minimum interval between calls using `time.monotonic()` and `time.sleep()`. 4 unit tests.
 - [x] **5.3 Implement batch upload orchestrator** — `batch_upload()` in `yt_upload/batch.py`. Iterates over file pairs, parses/validates metadata, uploads with rate limiting, returns `BatchResult` with successes and failures. Prints per-video progress and summary to stderr. 5 unit tests.
+- [x] **5.4 Add batch progress and summary output** — After batch completes, prints detailed success URLs and failure error details to stderr. Outputs video URLs to stdout (one per line) for machine parsing. 3 unit tests.
 
 ## Test Counts
 | Type | Count |
 |------|-------|
-| Unit |  66   |
+| Unit |  69   |
 | BDD  |   0   |
