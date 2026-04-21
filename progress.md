@@ -20,9 +20,10 @@
 - [x] **5.4 Add batch progress and summary output** — After batch completes, prints detailed success URLs and failure error details to stderr. Outputs video URLs to stdout (one per line) for machine parsing. 3 unit tests.
 - [x] **6.1 Build CLI entry point with `click`** — Full CLI dispatch: single upload (`yt-upload VIDEO METADATA`), batch upload (`--dir`), `--check`, `--privacy` override, `--dry-run`, `--verbose` logging, `--config` path. Validates inputs and metadata before uploading. 12 unit tests (9 new).
 - [x] **6.2 Add dry-run mode** — `--dry-run` prints a formatted aligned table with columns File, Title, Privacy, Category, Tags. Long values are truncated. Works for both single and batch modes. 3 new unit tests.
+- [x] **6.3 Configure logging** — All stderr output uses Python `logging` module (`logger.error`/`logger.info`) instead of `click.echo(err=True)`. INFO by default, DEBUG with `--verbose`. Format: `[LEVEL] message`. Stdout reserved for machine-parseable output (video URLs). `force=True` in `basicConfig` for reliable reconfiguration. 5 new unit tests.
 
 ## Test Counts
 | Type | Count |
 |------|-------|
-| Unit |  81   |
+| Unit |  86   |
 | BDD  |   0   |
