@@ -84,7 +84,23 @@ def batch_upload(
     sys.stderr.write(
         f"\nBatch complete: {len(result.successes)} succeeded, {len(result.failures)} failed\n"
     )
+
+    if result.successes:
+        sys.stderr.write("\nSuccessful uploads:\n")
+        for s in result.successes:
+            sys.stderr.write(f"  {s.filename} → {s.url}\n")
+
+    if result.failures:
+        sys.stderr.write("\nFailed uploads:\n")
+        for f in result.failures:
+            sys.stderr.write(f"  FAILED: {f.filename} — {f.error}\n")
+
     sys.stderr.flush()
+
+    # Print video URLs to stdout (machine-parseable, one per line)
+    for s in result.successes:
+        sys.stdout.write(f"{s.url}\n")
+    sys.stdout.flush()
 
     return result
 

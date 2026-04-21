@@ -203,3 +203,43 @@ class TestBatchUpload:
         result = batch_upload(client, [], Config(rate_limit_seconds=0))
         assert len(result.successes) == 0
         assert len(result.failures) == 0
+
+    @patch("yt_upload.batch.time.sleep")
+    @patch("yt_upload.batch.time.monotonic", side_effect=[float(i * 100) for i in range(20)])
+    def test_summary_includes_urls_for_successes(self, _mono, _sleep, tmp_path, capsys):
+        pairs = self._make_pairs(tmp_path, count=2)
+        client = MagicMock()
+        with patch("yt_upload.batch.upload_video") as mock_upload:
+            mock_upload.side_effect = ["abc123", "def456"]
+            batch_upload(client, pairs, Config(rate_limit_seconds=0))
+
+        stderr = capsys.readouterr().err
+        assert "https://youtu.be/abc123" in stderr
+        assert "https://youtu.be/def456" in stderr
+        assert "Successful uploads:" in stderr
+
+    @patch("yt_upload.batch.time.sleep")
+    @patch("yt_upload.batch.time.monotonic", side_effect=[float(i * 100) for i in range(20)])
+    def test_summary_includes_error_details_for_failures(self, _mono, _sleep, tmp_path, capsys):
+        pairs = self._make_pairs(tmp_path, count=2)
+        client = MagicMock()
+        with patch("yt_upload.batch.upload_video") as mock_upload:
+            mock_upload.side_effect = [RuntimeError("quota exceeded"), "ok1"]
+            batch_upload(client, pairs, Config(rate_limit_seconds=0))
+
+        stderr = capsys.readouterr().err
+        assert "Failed uploads:" in stderr
+        assert "FAILED: video1.mp4 — quota exceeded" in stderr
+
+    @patch("yt_upload.batch.time.sleep")
+    @patch("yt_upload.batch.time.monotonic", side_effect=[float(i * 100) for i in range(20)])
+    def test_stdout_contains_video_urls(self, _mono, _sleep, tmp_path, capsys):
+        pairs = self._make_pairs(tmp_path, count=2)
+        client = MagicMock()
+        with patch("yt_upload.batch.upload_video") as mock_upload:
+            mock_upload.side_effect = ["abc123", "def456"]
+            batch_upload(client, pairs, Config(rate_limit_seconds=0))
+
+        stdout = capsys.readouterr().out
+        lines = stdout.strip().split("\n")
+        assert lines == ["https://youtu.be/abc123", "https://youtu.be/def456"]
