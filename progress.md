@@ -21,6 +21,7 @@
 - [x] **6.1 Build CLI entry point with `click`** — Full CLI dispatch: single upload (`yt-upload VIDEO METADATA`), batch upload (`--dir`), `--check`, `--privacy` override, `--dry-run`, `--verbose` logging, `--config` path. Validates inputs and metadata before uploading. 12 unit tests (9 new).
 - [x] **6.2 Add dry-run mode** — `--dry-run` prints a formatted aligned table with columns File, Title, Privacy, Category, Tags. Long values are truncated. Works for both single and batch modes. 3 new unit tests.
 - [x] **6.3 Configure logging** — All stderr output uses Python `logging` module (`logger.error`/`logger.info`) instead of `click.echo(err=True)`. INFO by default, DEBUG with `--verbose`. Format: `[LEVEL] message`. Stdout reserved for machine-parseable output (video URLs). `force=True` in `basicConfig` for reliable reconfiguration. 5 new unit tests.
+- [x] **7.1 Unit tests — config loader** — 4 tests in `tests/test_config.py`: valid YAML, partial config with defaults, missing file, empty file. All pass. BDD feature `bdd/021_unit_tests_config_loader.feature`.
 
 ## Test Counts
 | Type | Count |
