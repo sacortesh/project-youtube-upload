@@ -5,6 +5,8 @@ import click
 
 from yt_upload.config import load_config
 
+logger = logging.getLogger(__name__)
+
 
 @click.command()
 @click.argument("video", required=False, type=click.Path(exists=False))
@@ -30,7 +32,7 @@ def main(video, metadata, directory, check, privacy, config_path, dry_run, verbo
     elif video and metadata:
         _single_mode(config, video, metadata, privacy, dry_run)
     else:
-        click.echo("Error: Provide VIDEO and METADATA arguments, or use --dir for batch mode.", err=True)
+        logger.error("Provide VIDEO and METADATA arguments, or use --dir for batch mode.")
         raise SystemExit(1)
 
 
@@ -41,6 +43,7 @@ def _setup_logging(verbose: bool) -> None:
         level=level,
         format="[%(levelname)s] %(message)s",
         stream=sys.stderr,
+        force=True,
     )
 
 
@@ -53,14 +56,14 @@ def _check_credentials(config) -> None:
         response = youtube.channels().list(part="snippet", mine=True).execute()
         items = response.get("items", [])
         if not items:
-            click.echo("Error: No channel found for the authenticated account.", err=True)
+            logger.error("No channel found for the authenticated account.")
             raise SystemExit(1)
         channel_name = items[0]["snippet"]["title"]
         click.echo(f"{channel_name} — Credentials OK")
     except SystemExit:
         raise
     except Exception as exc:
-        click.echo(f"Error: {exc}", err=True)
+        logger.error("%s", exc)
         raise SystemExit(1)
 
 
@@ -72,12 +75,12 @@ def _single_mode(config, video_path: str, metadata_path: str, privacy_override: 
 
     video = Path(video_path)
     if not video.exists():
-        click.echo(f"Error: Video file not found: {video_path}", err=True)
+        logger.error("Video file not found: %s", video_path)
         raise SystemExit(1)
 
     md = Path(metadata_path)
     if not md.exists():
-        click.echo(f"Error: Metadata file not found: {metadata_path}", err=True)
+        logger.error("Metadata file not found: %s", metadata_path)
         raise SystemExit(1)
 
     meta = parse_metadata(md, config)
@@ -86,9 +89,9 @@ def _single_mode(config, video_path: str, metadata_path: str, privacy_override: 
 
     errors = validate_metadata(meta)
     if errors:
-        click.echo("Metadata validation errors:", err=True)
+        logger.error("Metadata validation errors:")
         for err in errors:
-            click.echo(f"  - {err}", err=True)
+            logger.error("  - %s", err)
         raise SystemExit(1)
 
     if dry_run:
@@ -110,7 +113,7 @@ def _batch_mode(config, directory: str, privacy_override: str | None, dry_run: b
 
     pairs = scan_directory(directory)
     if not pairs:
-        click.echo("No video/metadata pairs found in directory.", err=True)
+        logger.error("No video/metadata pairs found in directory.")
         raise SystemExit(1)
 
     if dry_run:
@@ -178,18 +181,19 @@ def _meta_to_row(filename: str, meta) -> dict:
 
 def _print_dry_run_single(video_path, meta) -> None:
     """Print dry-run info for a single upload as a formatted table."""
-    click.echo("Dry run — would upload:", err=True)
-    click.echo("", err=True)
+    logger.info("Dry run — would upload:")
+    logger.info("")
     row = _meta_to_row(str(video_path.name), meta)
-    click.echo(_format_dry_run_table([row]), err=True)
+    for line in _format_dry_run_table([row]).split("\n"):
+        logger.info(line)
 
 
 def _print_dry_run_batch(pairs, config, privacy_override) -> None:
     """Print dry-run info for a batch upload as a formatted table."""
     from yt_upload.metadata import parse_metadata
 
-    click.echo(f"Dry run — would upload {len(pairs)} video(s):", err=True)
-    click.echo("", err=True)
+    logger.info("Dry run — would upload %d video(s):", len(pairs))
+    logger.info("")
 
     rows = []
     for video_path, md_path in pairs:
@@ -201,4 +205,5 @@ def _print_dry_run_batch(pairs, config, privacy_override) -> None:
         except Exception as exc:
             rows.append({"File": video_path.name, "Title": f"ERROR: {exc}", "Privacy": "", "Category": "", "Tags": ""})
 
-    click.echo(_format_dry_run_table(rows), err=True)
+    for line in _format_dry_run_table(rows).split("\n"):
+        logger.info(line)

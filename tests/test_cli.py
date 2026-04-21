@@ -1,11 +1,12 @@
 """Tests for the CLI entry point."""
 
+import logging
 import os
 from unittest.mock import MagicMock, patch
 
 from click.testing import CliRunner
 
-from yt_upload.cli import main
+from yt_upload.cli import _setup_logging, main
 
 
 @patch("yt_upload.auth.build_youtube_client")
@@ -266,3 +267,65 @@ def test_single_upload_validation_error(mock_load_config, tmp_path):
 
     assert result.exit_code != 0
     assert "validation" in result.output.lower() or "100 characters" in result.output
+
+
+# --- Logging configuration tests ---
+
+
+def test_setup_logging_default_level():
+    """Default logging level is INFO."""
+    _setup_logging(verbose=False)
+    root = logging.getLogger()
+    assert root.level == logging.INFO
+
+
+def test_setup_logging_verbose_level():
+    """--verbose sets logging level to DEBUG."""
+    _setup_logging(verbose=True)
+    root = logging.getLogger()
+    assert root.level == logging.DEBUG
+
+
+def test_setup_logging_format():
+    """Log format is [LEVEL] message."""
+    _setup_logging(verbose=False)
+    root = logging.getLogger()
+    handler = root.handlers[0]
+    assert handler.formatter._fmt == "[%(levelname)s] %(message)s"
+
+
+@patch("yt_upload.upload.upload_video", return_value="vid999")
+@patch("yt_upload.auth.build_youtube_client")
+@patch("yt_upload.cli.load_config")
+def test_stdout_only_contains_video_url(mock_load_config, mock_build, mock_upload, tmp_path):
+    """Stdout contains only machine-parseable video URL, not log messages."""
+    from yt_upload.config import Config
+
+    mock_load_config.return_value = Config()
+    mock_build.return_value = MagicMock()
+
+    video = tmp_path / "test.mp4"
+    video.write_bytes(b"\x00" * 100)
+    md = tmp_path / "test.md"
+    md.write_text("---\ntitle: Test Video\n---\n")
+
+    runner = CliRunner()
+    result = runner.invoke(main, [str(video), str(md)])
+
+    assert result.exit_code == 0
+    # Stdout should contain only the video URL
+    assert result.stdout.strip() == "https://youtu.be/vid999"
+
+
+@patch("yt_upload.cli.load_config")
+def test_error_messages_go_to_stderr(mock_load_config):
+    """Error messages use logging (stderr), not stdout."""
+    mock_load_config.return_value = MagicMock()
+
+    runner = CliRunner()
+    result = runner.invoke(main, [])
+
+    assert result.exit_code != 0
+    # Stdout should be empty — error goes to stderr via logging
+    assert result.stdout.strip() == ""
+    assert "Provide VIDEO and METADATA" in result.stderr
