@@ -56,6 +56,7 @@ def upload_video(youtube_client, video_path: str | Path, metadata: VideoMetadata
         },
         "status": {
             "privacyStatus": metadata.privacy_status,
+            "selfDeclaredMadeForKids": False,
         },
     }
 

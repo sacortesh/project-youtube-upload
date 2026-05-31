@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from yt_upload.config import Config
-from yt_upload.metadata import parse_metadata, validate_metadata
+from yt_upload.metadata import is_uploaded, mark_uploaded, parse_metadata, validate_metadata
 from yt_upload.upload import upload_video
 
 logger = logging.getLogger(__name__)
@@ -30,19 +30,28 @@ class UploadFailure:
 class BatchResult:
     successes: list[UploadSuccess] = field(default_factory=list)
     failures: list[UploadFailure] = field(default_factory=list)
+    playlist_id: str = ""
 
 
 def batch_upload(
     youtube_client,
     pairs: list[tuple[Path, Path]],
     config: Config,
+    limit: int = 0,
 ) -> BatchResult:
     """Upload all file pairs with rate limiting, returning structured results."""
+    from yt_upload.playlist import add_video_to_playlist, find_or_create_playlist
+
     result = BatchResult()
     rate_limiter = RateLimiter(interval=config.rate_limit_seconds)
     total = len(pairs)
+    source: str = ""
+    uploaded_count = 0
 
     for i, (video_path, md_path) in enumerate(pairs, start=1):
+        if limit and uploaded_count >= limit:
+            logger.info("Limit of %d reached, stopping.", limit)
+            break
         label = f"[{i}/{total}]"
         sys.stderr.write(f"{label} Uploading {video_path.name}... ")
         sys.stderr.flush()
@@ -64,6 +73,16 @@ def batch_upload(
             result.failures.append(UploadFailure(filename=video_path.name, error=error_msg))
             continue
 
+        # Track source (warn if inconsistent across the batch)
+        if metadata.source:
+            if not source:
+                source = metadata.source
+            elif source != metadata.source:
+                logger.warning(
+                    "source mismatch: expected %r, got %r in %s",
+                    source, metadata.source, video_path.name,
+                )
+
         # Rate limit (wait before upload)
         rate_limiter.wait()
 
@@ -72,6 +91,8 @@ def batch_upload(
             video_id = upload_video(youtube_client, video_path, metadata)
             url = f"https://youtu.be/{video_id}"
             sys.stderr.write(f"done ({video_id})\n")
+            mark_uploaded(md_path, video_id)
+            uploaded_count += 1
             result.successes.append(
                 UploadSuccess(filename=video_path.name, video_id=video_id, url=url)
             )
@@ -94,6 +115,19 @@ def batch_upload(
         sys.stderr.write("\nFailed uploads:\n")
         for f in result.failures:
             sys.stderr.write(f"  FAILED: {f.filename} — {f.error}\n")
+
+    # Playlist: find or create, then add all successful uploads in order
+    if source and result.successes:
+        sys.stderr.write(f"\nPlaylist source: {source}\n")
+        try:
+            playlist_id = find_or_create_playlist(youtube_client, source)
+            for s in result.successes:
+                add_video_to_playlist(youtube_client, playlist_id, s.video_id)
+                sys.stderr.write(f"  Added to playlist: {s.filename}\n")
+            sys.stderr.write(f"Playlist: https://www.youtube.com/playlist?list={playlist_id}\n")
+            result.playlist_id = playlist_id
+        except Exception as e:
+            logger.error("Playlist creation/population failed: %s", e)
 
     sys.stderr.flush()
 
@@ -152,7 +186,10 @@ def scan_directory(dir_path: str | Path) -> list[tuple[Path, Path]]:
             matched_md_stems.add(f"{stem}_youtube")
 
         if md is not None:
-            pairs.append((mp4, md))
+            if is_uploaded(md):
+                logger.info("Skipping already uploaded: %s", mp4.name)
+            else:
+                pairs.append((mp4, md))
         else:
             logger.warning("No matching .md file for %s", mp4.name)
 

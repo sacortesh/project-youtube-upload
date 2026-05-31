@@ -12,12 +12,14 @@ logger = logging.getLogger(__name__)
 @click.argument("video", required=False, type=click.Path(exists=False))
 @click.argument("metadata", required=False, type=click.Path(exists=False))
 @click.option("--dir", "directory", type=click.Path(exists=True), help="Directory for batch upload.")
+@click.option("--limit", type=int, default=0, help="Max videos to upload in this run (0 = no limit).")
 @click.option("--check", is_flag=True, help="Check YouTube credentials.")
+@click.option("--select-channel", is_flag=True, help="Interactively select which channel to upload to.")
 @click.option("--privacy", type=click.Choice(["public", "private", "unlisted"]), help="Override privacy setting.")
 @click.option("--config", "config_path", type=click.Path(exists=True), help="Path to config.yaml.")
 @click.option("--dry-run", is_flag=True, help="Show what would be uploaded without uploading.")
 @click.option("--verbose", is_flag=True, help="Enable debug logging.")
-def main(video, metadata, directory, check, privacy, config_path, dry_run, verbose):
+def main(video, metadata, directory, check, select_channel, limit, privacy, config_path, dry_run, verbose):
     """Upload videos to YouTube from the command line."""
     _setup_logging(verbose)
 
@@ -27,8 +29,14 @@ def main(video, metadata, directory, check, privacy, config_path, dry_run, verbo
         _check_credentials(config)
         return
 
+    if select_channel:
+        from yt_upload.auth import build_youtube_client
+        youtube = build_youtube_client(config)
+        _select_channel(youtube, config, config_path or "config.yaml")
+        return
+
     if directory:
-        _batch_mode(config, directory, privacy, dry_run)
+        _batch_mode(config, directory, privacy, dry_run, limit)
     elif video and metadata:
         _single_mode(config, video, metadata, privacy, dry_run)
     else:
@@ -49,22 +57,64 @@ def _setup_logging(verbose: bool) -> None:
 
 def _check_credentials(config) -> None:
     """Verify credentials by fetching the authenticated channel name."""
-    from yt_upload.auth import build_youtube_client
+    from yt_upload.auth import build_youtube_client, list_channels
 
     try:
         youtube = build_youtube_client(config)
-        response = youtube.channels().list(part="snippet", mine=True).execute()
-        items = response.get("items", [])
-        if not items:
+        channels = list_channels(youtube)
+        if not channels:
             logger.error("No channel found for the authenticated account.")
             raise SystemExit(1)
-        channel_name = items[0]["snippet"]["title"]
-        click.echo(f"{channel_name} — Credentials OK")
+        for ch in channels:
+            marker = " *" if ch["id"] == config.channel_id else ""
+            click.echo(f"{ch['snippet']['title']} ({ch['id']}){marker}")
+        if config.channel_id:
+            click.echo("Credentials OK")
+        else:
+            click.echo("No channel selected — run with --select-channel to pick one.")
     except SystemExit:
         raise
     except Exception as exc:
         logger.error("%s", exc)
         raise SystemExit(1)
+
+
+def _select_channel(youtube_client, config, config_path: str) -> None:
+    """Interactively select a channel and persist it to config."""
+    from yt_upload.auth import list_channels
+    from yt_upload.config import save_config
+
+    channels = list_channels(youtube_client)
+    if not channels:
+        logger.error("No channels found for the authenticated account.")
+        raise SystemExit(1)
+
+    click.echo("Available channels:")
+    for i, ch in enumerate(channels):
+        click.echo(f"  [{i + 1}] {ch['snippet']['title']} ({ch['id']})")
+
+    choice = click.prompt("Select channel", type=click.IntRange(1, len(channels)))
+    selected = channels[choice - 1]
+    config.channel_id = selected["id"]
+    save_config(config, config_path or "config.yaml")
+    click.echo(f"Channel set to: {selected['snippet']['title']} ({selected['id']})")
+
+
+def _resolve_channel(youtube_client, config) -> str:
+    """Return the active channel name, warning if none is configured."""
+    from yt_upload.auth import list_channels
+
+    channels = list_channels(youtube_client)
+    if not channels:
+        return "unknown"
+
+    if config.channel_id:
+        for ch in channels:
+            if ch["id"] == config.channel_id:
+                return ch["snippet"]["title"]
+        logger.warning("Configured channel_id not found among authenticated channels.")
+
+    return channels[0]["snippet"]["title"]
 
 
 def _single_mode(config, video_path: str, metadata_path: str, privacy_override: str | None, dry_run: bool) -> None:
@@ -102,11 +152,22 @@ def _single_mode(config, video_path: str, metadata_path: str, privacy_override: 
     from yt_upload.upload import upload_video
 
     youtube = build_youtube_client(config)
+    channel_name = _resolve_channel(youtube, config)
+    logger.info("Uploading to channel: %s", channel_name)
     video_id = upload_video(youtube, video, meta)
     click.echo(f"https://youtu.be/{video_id}")
 
+    if meta.source:
+        from yt_upload.playlist import add_video_to_playlist, find_or_create_playlist
+        try:
+            playlist_id = find_or_create_playlist(youtube, meta.source)
+            add_video_to_playlist(youtube, playlist_id, video_id)
+            click.echo(f"https://www.youtube.com/playlist?list={playlist_id}")
+        except Exception as exc:
+            logger.error("Playlist update failed: %s", exc)
 
-def _batch_mode(config, directory: str, privacy_override: str | None, dry_run: bool) -> None:
+
+def _batch_mode(config, directory: str, privacy_override: str | None, dry_run: bool, limit: int = 0) -> None:
     """Handle batch upload from a directory."""
     from yt_upload.batch import batch_upload, scan_directory
     from yt_upload.metadata import parse_metadata, validate_metadata
@@ -123,16 +184,21 @@ def _batch_mode(config, directory: str, privacy_override: str | None, dry_run: b
     from yt_upload.auth import build_youtube_client
 
     youtube = build_youtube_client(config)
+    channel_name = _resolve_channel(youtube, config)
+    logger.info("Uploading to channel: %s", channel_name)
 
     # Apply privacy override to config if specified
     if privacy_override:
         config.default_privacy = privacy_override
 
-    result = batch_upload(youtube, pairs, config)
+    result = batch_upload(youtube, pairs, config, limit=limit)
 
     # Output video URLs to stdout
     for success in result.successes:
         click.echo(f"https://youtu.be/{success.video_id}")
+
+    if result.playlist_id:
+        click.echo(f"https://www.youtube.com/playlist?list={result.playlist_id}")
 
     if result.failures:
         raise SystemExit(1)

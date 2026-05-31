@@ -8,7 +8,6 @@
 _No decisions recorded yet._
 
 ## Feedback
-_No feedback recorded yet._
-
+Use the samples assembled in .md. Only suggest changes if the file is not enough.
 ## Learnings
 _No learnings recorded yet._

@@ -10,7 +10,7 @@ from googleapiclient.discovery import build
 
 from yt_upload.config import Config
 
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+SCOPES = ["https://www.googleapis.com/auth/youtube"]
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +25,7 @@ def authenticate(config: Config) -> Credentials:
     flow = InstalledAppFlow.from_client_secrets_file(
         config.client_secrets_path, scopes=SCOPES
     )
-    credentials = flow.run_local_server(port=0)
+    credentials = flow.run_local_server(port=0, prompt="select_account")
     _save_credentials(credentials, config.token_path)
     return credentials
 
@@ -57,6 +57,12 @@ def get_credentials(config: Config) -> Credentials:
                 logger.warning("Token refresh failed, falling back to OAuth flow")
 
     return authenticate(config)
+
+
+def list_channels(youtube_client) -> list[dict]:
+    """Return all YouTube channels accessible to the authenticated user."""
+    response = youtube_client.channels().list(part="snippet", mine=True).execute()
+    return response.get("items", [])
 
 
 def build_youtube_client(config: Config):
